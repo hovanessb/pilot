@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bigdata.zim mirror</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --fg:#e8eaf0; --mut:#9aa1b2; --acc:#4f8cff; --ok:#3fbf7f; --err:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg);
+         min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .card { width:100%; max-width:640px; background:var(--card); border-radius:14px; padding:28px; box-shadow:0 10px 40px #0006; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  .sub { color:var(--mut); font-size:14px; margin-bottom:20px; word-break:break-all; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:10px; padding:12px 20px; font-size:16px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.ghost { background:transparent; border:1px solid #333a48; color:var(--fg); }
+  .bar { height:14px; background:#262b36; border-radius:99px; overflow:hidden; margin:22px 0 10px; }
+  .fill { height:100%; width:0%; background:linear-gradient(90deg,var(--acc),#7aa8ff); transition:width .25s; }
+  .fill.done { background:var(--ok); }
+  .stats { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-variant-numeric:tabular-nums; color:var(--mut); font-size:14px; }
+  .pct { color:var(--fg); font-weight:600; }
+  #msg { margin-top:14px; font-size:14px; min-height:1.5em; }
+  #msg.err { color:var(--err); } #msg.ok { color:var(--ok); }
+  details { margin-top:22px; color:var(--mut); font-size:14px; }
+  summary { cursor:pointer; color:var(--fg); }
+  code, pre { background:#0b0d11; border-radius:8px; font-size:13px; }
+  pre { padding:12px; overflow-x:auto; white-space:pre-wrap; word-break:break-all; }
+  a { color:var(--acc); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>bigdata.zim</h1>
+  <div class="sub">Wikipedia (English, top articles, with images) · wikipedia_en_top_maxi_2026-09.zim · ~6.5 GB</div>
+
+  <div class="row">
+    <button id="go">Download as bigdata.zim</button>
+    <button id="stop" class="ghost" disabled>Cancel</button>
+  </div>
+
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <div class="stats">
+    <span class="pct" id="pct">0%</span>
+    <span id="bytes">0 B / —</span>
+    <span id="speed">— /s</span>
+    <span id="eta">ETA —</span>
+  </div>
+  <div id="msg"></div>
+
+  <details>
+    <summary>Other ways to get it</summary>
+    <p>Direct link (your browser shows its own progress; rename the file to <code>bigdata.zim</code> afterwards):<br>
+      <a id="direct" href="#">wikipedia_en_top_maxi_2026-09.zim</a></p>
+    <p>Fastest, with a terminal progress bar (16 connections):</p>
+    <pre id="aria"></pre>
+  </details>
+</div>
+
+<script>
+const FILE = "wikipedia_en_top_maxi_2026-09.zim";
+const OUT = "bigdata.zim";
+const MIRRORS = [
+  "https://download.kiwix.org/zim/wikipedia/",
+  "https://ftp.fau.de/kiwix/zim/wikipedia/",
+  "https://ftp.nl.freebsd.org/kiwix/zim/wikipedia/",
+  "https://dumps.wikimedia.org/other/kiwix/zim/wikipedia/",
+  "https://mirror.download.kiwix.org/zim/wikipedia/"
+];
+const $ = id => document.getElementById(id);
+$("direct").href = MIRRORS[0] + FILE;
+$("aria").textContent =
+  `aria2c -x 16 -s 16 --summary-interval=1 -o ${OUT} \\\n  ${MIRRORS.map(m => m + FILE).join(" \\\n  ")}`;
+
+let ctrl = null;
+
+function fmt(b) {
+  if (b == null || isNaN(b)) return "—";
+  const u = ["B","KB","MB","GB","TB"]; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return b.toFixed(i ? 1 : 0) + " " + u[i];
+}
+function fmtT(s) {
+  if (!isFinite(s) || s < 0) return "—";
+  s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + "h " : "") + (h || m ? m + "m " : "") + x + "s";
+}
+function msg(t, cls) { $("msg").textContent = t; $("msg").className = cls || ""; }
+
+async function openMirror(signal) {
+  for (const m of MIRRORS) {
+    try {
+      msg("Connecting to " + new URL(m).host + "…");
+      const r = await fetch(m + FILE, { signal, mode: "cors", cache: "no-store" });
+      if (r.ok && r.body) return r;
+      r.body && r.body.cancel();
+    } catch (e) {
+      if (e.name === "AbortError") throw e;
+    }
+  }
+  return null;
+}
+
+$("go").onclick = async () => {
+  if (!window.showSaveFilePicker) {
+    msg("This browser can't stream big files to disk with a custom name. Use Chrome or Edge on a computer, or the direct link below.", "err");
+    document.querySelector("details").open = true;
+    return;
+  }
+  let handle;
+  try {
+    handle = await showSaveFilePicker({ suggestedName: OUT,
+      types: [{ description: "ZIM archive", accept: { "application/octet-stream": [".zim"] } }] });
+  } catch { return; }
+
+  ctrl = new AbortController();
+  $("go").disabled = true; $("stop").disabled = false;
+  $("fill").classList.remove("done"); $("fill").style.width = "0%";
+
+  let writable;
+  try {
+    const res = await openMirror(ctrl.signal);
+    if (!res) {
+      msg("No mirror allowed an in-page download (CORS). Use the direct link or the aria2c command below.", "err");
+      document.querySelector("details").open = true;
+      return;
+    }
+    const total = Number(res.headers.get("content-length")) || null;
+    msg("Downloading from " + new URL(res.url).host + "…");
+    writable = await handle.createWritable();
+    const reader = res.body.getReader();
+    let got = 0, lastT = performance.now(), lastB = 0, speed = 0, lastUI = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      await writable.write(value);
+      got += value.length;
+      const now = performance.now();
+      if (now - lastT >= 1000) {
+        const inst = (got - lastB) / ((now - lastT) / 1000);
+        speed = speed ? speed * 0.7 + inst * 0.3 : inst;
+        lastT = now; lastB = got;
+      }
+      if (now - lastUI > 200) {
+        lastUI = now;
+        const p = total ? got / total * 100 : 0;
+        $("fill").style.width = (total ? p : 100) + "%";
+        $("pct").textContent = total ? p.toFixed(1) + "%" : "…";
+        $("bytes").textContent = fmt(got) + " / " + fmt(total);
+        $("speed").textContent = fmt(speed) + "/s";
+        $("eta").textContent = "ETA " + (total && speed ? fmtT((total - got) / speed) : "—");
+      }
+    }
+    await writable.close(); writable = null;
+    $("fill").style.width = "100%"; $("fill").classList.add("done");
+    $("pct").textContent = "100%"; $("bytes").textContent = fmt(got) + " / " + fmt(total || got);
+    $("eta").textContent = "done";
+    msg("Saved as " + handle.name + ".", "ok");
+  } catch (e) {
+    if (writable) try { await writable.abort(); } catch {}
+    msg(e.name === "AbortError" ? "Cancelled." : "Download failed: " + e.message, "err");
+  } finally {
+    $("go").disabled = false; $("stop").disabled = true; ctrl = null;
+  }
+};
+$("stop").onclick = () => ctrl && ctrl.abort();
+</script>
+</body>
+</html>
