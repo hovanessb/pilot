@@ -51,8 +51,8 @@
 
   <details>
     <summary>Other ways to get it</summary>
-    <p>Direct link (your browser shows its own progress; rename the file to <code>bigdata.zim</code> afterwards):<br>
-      <a id="direct" href="#">wikipedia_en_top_maxi_2026-09.zim</a></p>
+    <p>Direct link (works in any browser; your browser shows its own progress and saves it as <code>bigdata.zim</code>):<br>
+      <a id="direct" href="/bigdata.zim" download="bigdata.zim">bigdata.zim</a></p>
     <p>Fastest, with a terminal progress bar (16 connections):</p>
     <pre id="aria"></pre>
   </details>
@@ -61,6 +61,7 @@
 <script>
 const FILE = "wikipedia_en_top_maxi_2026-09.zim";
 const OUT = "bigdata.zim";
+const PROXY = "/bigdata.zim"; // same-origin proxy via vercel.json, no CORS needed
 const MIRRORS = [
   "https://download.kiwix.org/zim/wikipedia/",
   "https://ftp.fau.de/kiwix/zim/wikipedia/",
@@ -69,7 +70,7 @@ const MIRRORS = [
   "https://mirror.download.kiwix.org/zim/wikipedia/"
 ];
 const $ = id => document.getElementById(id);
-$("direct").href = MIRRORS[0] + FILE;
+$("direct").href = PROXY;
 $("aria").textContent =
   `aria2c -x 16 -s 16 --summary-interval=1 -o ${OUT} \\\n  ${MIRRORS.map(m => m + FILE).join(" \\\n  ")}`;
 
@@ -89,10 +90,11 @@ function fmtT(s) {
 function msg(t, cls) { $("msg").textContent = t; $("msg").className = cls || ""; }
 
 async function openMirror(signal) {
-  for (const m of MIRRORS) {
+  const urls = [PROXY, ...MIRRORS.map(m => m + FILE)];
+  for (const u of urls) {
     try {
-      msg("Connecting to " + new URL(m).host + "…");
-      const r = await fetch(m + FILE, { signal, mode: "cors", cache: "no-store" });
+      msg("Connecting to " + new URL(u, location.href).host + "…");
+      const r = await fetch(u, { signal, cache: "no-store" });
       if (r.ok && r.body) return r;
       r.body && r.body.cancel();
     } catch (e) {
